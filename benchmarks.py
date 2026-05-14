@@ -2,8 +2,7 @@ import json
 import subprocess
 import time
 import math
-import threading
-import psutil
+
 from pathlib import Path
 
 import pandas as pd
@@ -182,7 +181,9 @@ def encode_video(input_yuv, codec_name, variation_name, cfg):
 
     print(" ".join(command))
 
-    process = subprocess.Popen(
+    start = time.perf_counter()
+
+    ffmpeg_process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -194,52 +195,63 @@ def encode_video(input_yuv, codec_name, variation_name, cfg):
         f"{input_yuv.stem}_{codec_name}_{variation_name}.csv"
     )
 
-    telemetry_thread = threading.Thread(
-        target=monitor_process,
-        args=(process, telemetry_csv)
+    psrecord_process = run_psrecord(
+        ffmpeg_process.pid,
+        telemetry_csv
     )
 
-    start = time.perf_counter()
-
-    telemetry_thread.start()
-
-    stdout, stderr = process.communicate()
-
-    telemetry_thread.join()
+    stdout, stderr = ffmpeg_process.communicate()
 
     elapsed = time.perf_counter() - start
 
-    if process.returncode != 0:
+    psrecord_process.terminate()
+
+    if ffmpeg_process.returncode != 0:
 
         print(stderr)
 
         raise RuntimeError("Encoding failed")
 
-    telemetry_df = pd.read_csv(telemetry_csv)
+    # psrecord columns:
+    # time,cpu,mem
 
-    output_prefix = (
-        f"{input_yuv.stem}_{codec_name}_{variation_name}"
+    telemetry_df = pd.read_csv(
+        telemetry_csv,
+
+        sep=r"\s+",
+
+        comment="#",
+
+        names=[
+            "time",
+            "cpu",
+            "real_mem",
+            "virtual_mem"
+        ],
+        
+        engine="python",
+        on_bad_lines="skip"
     )
+
+    for col in telemetry_df.columns:
+        telemetry_df[col] = pd.to_numeric(
+            telemetry_df[col],
+            errors="coerce"
+        )
+
+    telemetry_df = telemetry_df.dropna()
+
+    avg_cpu = telemetry_df["cpu"].mean()
+
+    peak_cpu = telemetry_df["cpu"].max()
+
+    avg_mem = telemetry_df["real_mem"].mean()
+
+    peak_mem = telemetry_df["real_mem"].max()    
 
     total_frames = get_total_frames(input_yuv)
 
     encoding_fps = total_frames / elapsed
-
-    avg_cpu = telemetry_df[
-        "normalized_cpu_percent"
-    ].mean()
-
-    peak_cpu = telemetry_df[
-        "normalized_cpu_percent"
-    ].max()
-
-    avg_mem = telemetry_df[
-        "memory_mb"
-    ].mean()
-
-    peak_mem = telemetry_df[
-        "memory_mb"
-    ].max()
 
     return {
         "output_path": output_path,
@@ -381,64 +393,6 @@ def safe_metric(value):
 # TELEMETRY
 # =========================
 
-def monitor_process(process, output_csv, sample_interval=0.1):
-
-    proc = psutil.Process(process.pid)
-
-    samples = []
-
-    start_time = time.perf_counter()
-
-    physical_cores = psutil.cpu_count(logical=False)
-
-    proc.cpu_percent(interval=None)
-
-    while process.poll() is None:
-
-        now = time.perf_counter() - start_time
-
-        try:
-
-            cpu_percent = proc.cpu_percent(interval=None)
-
-            normalized_cpu = min(cpu_percent / physical_cores, 100.0)
-
-            mem_mb = (
-                proc.memory_info().rss /
-                (1024 * 1024)
-            )
-
-            per_core = psutil.cpu_percent(
-                interval=None,
-                percpu=True
-            )
-
-            sample = {
-                "time_sec": now,
-
-                "process_cpu_percent": cpu_percent,
-
-                "normalized_cpu_percent": normalized_cpu,
-
-                "memory_mb": mem_mb,
-            }
-
-            for i, value in enumerate(per_core):
-                sample[f"cpu_core_{i}"] = value
-
-            samples.append(sample)
-
-        except psutil.NoSuchProcess:
-            break
-
-        time.sleep(sample_interval)
-
-    df = pd.DataFrame(samples)
-
-    df.to_csv(output_csv, index=False)
-
-    return df
-
 
 # =========================
 # SUMMARY TELEMETRY PLOTS
@@ -517,34 +471,6 @@ def create_summary_plots(results_df):
 
     fig.write_html(
         PLOTS_DIR / "avg_memory_by_codec.html"
-    )
-
-    # =====================================================
-    # BITRATE VS VMAF
-    # =====================================================
-
-    fig = px.scatter(
-        results_df,
-
-        x="bitrate_mbps",
-
-        y="vmaf_avg",
-
-        color="codec",
-
-        symbol="variation",
-
-        hover_data=[
-            "video",
-            "avg_cpu_percent",
-            "avg_memory_mb"
-        ],
-
-        title="Bitrate vs VMAF"
-    )
-
-    fig.write_html(
-        PLOTS_DIR / "bitrate_vs_vmaf.html"
     )
 
     # =====================================================
@@ -654,6 +580,20 @@ def create_summary_plots(results_df):
     fig.write_html(
         PLOTS_DIR / "ssim_vs_bitrate.html"
     )
+    
+def run_psrecord(pid, output_file):
+    command = [
+        "psrecord",
+
+        str(pid),
+
+        "--interval",
+        "0.1",
+
+        "--log",
+        str(output_file)
+    ]
+    return subprocess.Popen(command)
 
 # =========================
 # MAIN LOOP
