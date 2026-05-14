@@ -1,0 +1,4 @@
+pandas
+plotly
+ffmpeg-quality-metrics
+psutil
