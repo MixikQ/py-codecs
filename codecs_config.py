@@ -12,12 +12,12 @@ CODECS = {
             ]
         },
         {
-            "name": "medium_crf18",
+            "name": "fast_crf16",
             "extension": ".mp4",
             "ffmpeg_args": [
                 "-c:v", "libx264",
-                "-preset", "medium",
-                "-crf", "18",
+                "-preset", "fast",
+                "-crf", "16",
             ]
         }
     ],

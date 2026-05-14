@@ -445,13 +445,20 @@ def monitor_process(process, output_csv, sample_interval=0.1):
 # =========================
 
 def create_summary_plots(results_df):
-
+    summary_df = (
+        results_df
+        .groupby(
+            ["codec", "variation"],
+            as_index=False
+        )
+        .mean(numeric_only=True)
+    )
     # =====================================================
     # AVG CPU
     # =====================================================
 
     fig = px.bar(
-        results_df,
+        summary_df,
 
         x="variation",
 
@@ -473,7 +480,7 @@ def create_summary_plots(results_df):
     # =====================================================
 
     fig = px.bar(
-        results_df,
+        summary_df,
 
         x="variation",
 
@@ -495,7 +502,7 @@ def create_summary_plots(results_df):
     # =====================================================
 
     fig = px.bar(
-        results_df,
+        summary_df,
 
         x="variation",
 
@@ -732,17 +739,17 @@ print(f"Saved CSV: {csv_path}")
 # PLOTS
 # =========================
 
-# PERFORMANCE
-fig_perf = px.bar(
-    results_df,
-    x="codec",
-    y="encoding_time_sec",
-    color="variation",
-    barmode="group",
-    title="Encoding Performance"
-)
+# # PERFORMANCE
+# fig_perf = px.bar(
+#     results_df,
+#     x="codec",
+#     y="encoding_time_sec",
+#     color="variation",
+#     barmode="group",
+#     title="Encoding Performance"
+# )
 
-fig_perf.write_html(PLOTS_DIR / "performance.html")
+# fig_perf.write_html(PLOTS_DIR / "performance.html")
 
 # QUALITY BY CODEC
 fig_quality = px.scatter(
