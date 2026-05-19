@@ -7,8 +7,15 @@ CODECS = {
                 "-c:v", "libx264",
                 "-preset", "ultrafast",
                 "-crf", "0",
-                "-maxrate", "1000M",
-                "-bufsize", "1000M",
+            ]
+        },
+        {
+            "name": "superfast_lossless",
+            "extension": ".mp4",
+            "ffmpeg_args": [
+                "-c:v", "libx264",
+                "-preset", "superfast",
+                "-crf", "0",
             ]
         },
         {
@@ -41,7 +48,6 @@ CODECS = {
             "ffmpeg_args": [
                 "-c:v", "libvpx-vp9",
                 "-crf", "6",
-                "-b:v", "0",
                 "-deadline", "realtime",
                 "-cpu-used", "8",
                 "-row-mt", "1",
